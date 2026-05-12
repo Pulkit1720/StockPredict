@@ -1,0 +1,9 @@
+.venv
+__pycache__
+.pytest_cache
+.git
+*.db-journal
+.mypy_cache
+.web
+node_modules
+.DS_Store

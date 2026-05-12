@@ -1,0 +1,52 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+.eggs/
+dist/
+build/
+pip-wheel-metadata/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Env files (secrets); keep the example tracked
+.env
+.env.*
+!.env.example
+
+# --- Testing / tooling ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+*.cover
+
+# --- Reflex ---
+.web/
+.states/
+assets/external/
+
+# --- Local data ---
+*.db
+uploaded_files/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.swo
+
+# Optional: uncomment if you do not want editor settings in the repo
+# .vscode/

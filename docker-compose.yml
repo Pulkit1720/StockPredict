@@ -1,0 +1,22 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/app.db
+      API_URL: http://localhost:8000
+      REFLEX_API_URL: http://localhost:8000
+      REFLEX_ENV: prod
+    volumes:
+      - portfolio_data:/app/data
+
+volumes:
+  portfolio_data:
