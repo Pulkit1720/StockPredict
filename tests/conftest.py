@@ -8,7 +8,7 @@ from app.main import app
 from app.models.db import get_session
 
 # Register ORM tables on SQLModel.metadata (import side effects).
-from app.models import portfolio, recommendation  # noqa: F401
+from app.models import portfolio, recommendation, user, user_history  # noqa: F401
 
 # Single shared connection so :memory: is the same DB for create_all and requests.
 engine = create_engine(

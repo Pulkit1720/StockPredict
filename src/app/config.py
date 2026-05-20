@@ -8,8 +8,13 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/app.db"
     api_base: str = "http://127.0.0.1:8000"
-    gemini_api_key: Optional[str] = None
-    gemini_model_name: str = "gemini-1.5-flash"
+
+    groq_api_key: Optional[str] = None
+    groq_model_name: str = "groq/compound"
+
+    jwt_secret: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24 * 7
 
 
 settings = Settings()

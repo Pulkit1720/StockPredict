@@ -41,8 +41,9 @@ def recommendations_panel() -> rx.Component:
         section_card(
             rx.cond(
                 PortfolioState.recommendation_summary != "",
-                rx.markdown(
-                    PortfolioState.recommendation_summary,
+                rx.box(
+                    rx.markdown.root(PortfolioState.recommendation_summary),
+                    width="100%",
                     style={"line_height": "1.7", "color": WS_INK},
                 ),
                 rx.center(

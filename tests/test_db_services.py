@@ -12,9 +12,12 @@ from app.services.recommendation import build_recommendation_run
 
 
 @pytest.mark.asyncio
-@patch("app.services.recommendation.generate_portfolio_risk_report", new_callable=AsyncMock)
+@patch("app.services.recommendation.generate_portfolio_risk_report_groq", new_callable=AsyncMock)
 async def test_build_recommendation_run(mock_cro, session):
-    mock_cro.return_value = "## CRO\n\nFirst paragraph on risk.\n\nSecond paragraph on hedging."
+    mock_cro.return_value = (
+        "## CRO\n\nFirst paragraph on risk.\n\nSecond paragraph on hedging.",
+        '{"holdings": []}',
+    )
 
     p = Portfolio(name="test_portfolio", is_active=True)
     session.add(p)

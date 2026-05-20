@@ -16,6 +16,13 @@ The FastAPI / SQLModel layer under ``src/app`` uses ``settings.database_url``
 """
 
 import os
+import sys
+from pathlib import Path
+
+# Reflex may use a different venv Python than pytest; ensure ``src/app`` is importable.
+_SRC = Path(__file__).resolve().parent / "src"
+if _SRC.is_dir() and str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
 
 import reflex as rx
 from reflex.plugins import RadixThemesPlugin, SitemapPlugin

@@ -11,7 +11,7 @@ import pandas as pd
 import yfinance as yf
 
 from app.schemas.signals import NormalizedSignals
-from app.services.llm_service import analyze_ticker_risk
+from app.services.groq_service import analyze_ticker_risk
 
 logger = logging.getLogger(__name__)
 

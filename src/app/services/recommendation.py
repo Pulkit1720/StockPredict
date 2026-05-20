@@ -13,8 +13,9 @@ from sqlmodel import Session, select
 
 from app.models.portfolio import Holding, SignalSnapshot
 from app.models.recommendation import RecommendationItem, RecommendationRun
+from app.models.user_history import UserHistory
 from app.schemas.signals import NormalizedSignals
-from app.services.llm_service import generate_portfolio_risk_report
+from app.services.groq_service import generate_portfolio_risk_report_groq
 from app.services.market_data_orchestrator import today_ny
 
 
@@ -52,7 +53,13 @@ def _score_from_signals(sig: NormalizedSignals, avg_buy: float) -> Tuple[str, st
     return action, rationale
 
 
-async def build_recommendation_run(session: Session, portfolio_id: int, *, source: str = "yfinance") -> RecommendationRun:
+async def build_recommendation_run(
+    session: Session,
+    portfolio_id: int,
+    *,
+    source: str = "yfinance",
+    user_id: int | None = None,
+) -> RecommendationRun:
     holdings = session.exec(select(Holding).where(Holding.portfolio_id == portfolio_id)).all()
     d = today_ny()
 
@@ -126,20 +133,29 @@ async def build_recommendation_run(session: Session, portfolio_id: int, *, sourc
         + ". This is a rules-based mechanical summary, not personalized investment advice."
     )
 
-    cro_md = await generate_portfolio_risk_report(
-        {
-            "as_of": d.isoformat(),
-            "source": source,
-            "action_counts": counts,
-            "holdings": portfolio_rows,
-        }
-    )
+    portfolio_payload = {
+        "as_of": d.isoformat(),
+        "source": source,
+        "action_counts": counts,
+        "holdings": portfolio_rows,
+    }
+    cro_md, prompt_context = await generate_portfolio_risk_report_groq(portfolio_payload)
     if cro_md.strip():
         run.summary_text = cro_md.strip()
     else:
         run.summary_text = (
-            f"*AI Chief Risk Officer synthesis unavailable (set GEMINI_API_KEY, check connectivity, or you may be hitting the free-tier ~15 RPM limit).*\n\n"
+            "*AI Chief Risk Officer synthesis unavailable (set GROQ_API_KEY or check connectivity).*\n\n"
             f"{narrative}"
+        )
+
+    if user_id is not None:
+        session.add(
+            UserHistory(
+                user_id=user_id,
+                action_type="recommendation",
+                prompt_context=prompt_context,
+                llm_response=run.summary_text,
+            )
         )
 
     session.add(run)

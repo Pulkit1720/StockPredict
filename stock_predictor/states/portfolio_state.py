@@ -26,25 +26,15 @@ from reflex.state import var
 from sqlmodel import Session, select
 
 from app.models.db import engine, init_db
-from app.models.portfolio import Holding, Portfolio
+from app.models.portfolio import Holding
 from app.models.recommendation import RecommendationItem
 from app.services.market_data_orchestrator import ensure_signals_async
+from app.services.portfolio_access import get_user_portfolio
 from app.services.portfolio_ingest import parse_portfolio_csv
 from app.services.recommendation import build_recommendation_run
 from app.services.ticker_search import search_tickers
 from stock_predictor.models.portfolio_columns import CURRENCIES, normalize_row
-
-
-def _get_or_create_default_portfolio(session: Session) -> Portfolio:
-    """Return the active portfolio, or create a named ``default`` one."""
-    p = session.exec(select(Portfolio).where(Portfolio.is_active == True)).first()  # noqa: E712
-    if p:
-        return p
-    p = Portfolio(name="default")
-    session.add(p)
-    session.commit()
-    session.refresh(p)
-    return p
+from stock_predictor.states.auth_state import AuthState
 
 
 class PortfolioState(rx.State):
@@ -152,14 +142,23 @@ class PortfolioState(rx.State):
     def recommendations_count(self) -> int:
         return len(self.recommendation_items)
 
-    def load_from_db(self):
+    async def _require_user_id(self) -> int | None:
+        auth = await self.get_state(AuthState)
+        uid = auth.current_user_id
+        return int(uid) if uid else None
+
+    async def load_from_db(self):
         """Replace ``portfolio_table`` with holdings from the active portfolio."""
         self.loading = True
         yield
         try:
+            user_id = await self._require_user_id()
+            if not user_id:
+                yield rx.toast.error("Please sign in to load your portfolio")
+                return
             init_db()
             with Session(engine) as session:
-                p = _get_or_create_default_portfolio(session)
+                p = get_user_portfolio(session, user_id)
                 hs = session.exec(select(Holding).where(Holding.portfolio_id == p.id)).all()
                 self.portfolio_table = [
                     {
@@ -240,18 +239,22 @@ class PortfolioState(rx.State):
         finally:
             self.loading = False
 
-    def sync_to_database(self):
-        """Replace DB holdings for the default portfolio with ``portfolio_table``."""
+    async def sync_to_database(self):
+        """Replace DB holdings for the user's portfolio with ``portfolio_table``."""
         self.loading = True
         yield
         try:
+            user_id = await self._require_user_id()
+            if not user_id:
+                yield rx.toast.error("Please sign in to save your portfolio")
+                return
             rows = list(self.portfolio_table)
             if not rows:
                 yield rx.toast.warning("Nothing to sync")
                 return
             init_db()
             with Session(engine) as session:
-                p = _get_or_create_default_portfolio(session)
+                p = get_user_portfolio(session, user_id)
                 for h in session.exec(select(Holding).where(Holding.portfolio_id == p.id)).all():
                     session.delete(h)
                 session.commit()
@@ -278,20 +281,24 @@ class PortfolioState(rx.State):
         self.loading = True
         yield
         try:
+            user_id = await self._require_user_id()
+            if not user_id:
+                yield rx.toast.error("Please sign in to run analysis")
+                return
             init_db()
             with Session(engine) as session:
-                p = _get_or_create_default_portfolio(session)
+                p = get_user_portfolio(session, user_id)
                 holdings = session.exec(select(Holding).where(Holding.portfolio_id == p.id)).all()
                 if not holdings:
                     yield rx.toast.error("No holdings in database — sync portfolio first")
                     return
                 ticker_rows = [(h.ticker, h.exchange) for h in holdings]
                 await ensure_signals_async(session, ticker_rows)
-                run = await build_recommendation_run(session, p.id)
+                run = await build_recommendation_run(session, p.id, user_id=user_id)
                 items = session.exec(
                     select(RecommendationItem).where(RecommendationItem.run_id == run.id)
                 ).all()
-                self.recommendation_summary = run.summary_text
+                self.recommendation_summary = str(run.summary_text or "")
                 self.recommendation_items = [
                     {
                         "ticker": i.ticker,

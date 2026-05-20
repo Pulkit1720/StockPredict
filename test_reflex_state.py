@@ -1,10 +1,14 @@
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from sqlmodel import Session, SQLModel, create_engine
 
 from stock_predictor.states.portfolio_state import PortfolioState
+from stock_predictor.states.auth_state import AuthState
 from stock_predictor.models.portfolio_columns import normalize_row
 from app.models.portfolio import Portfolio, Holding
+from app.models.user import User
+from app.auth import hash_password
+from app.services.portfolio_access import get_user_portfolio
 
 # Create a local mock engine for state tests
 sqlite_url = "sqlite:///:memory:"
@@ -15,8 +19,23 @@ def setup_db():
     """Ensure a clean DB for the State methods that use app.models.db.engine."""
     with patch("stock_predictor.states.portfolio_state.engine", mock_engine):
         SQLModel.metadata.create_all(mock_engine)
+        with Session(mock_engine) as session:
+            u = User(
+                username="testuser",
+                email="test@example.com",
+                hashed_password=hash_password("testpass"),
+            )
+            session.add(u)
+            session.commit()
+            session.refresh(u)
+            get_user_portfolio(session, u.id)
         yield
         SQLModel.metadata.drop_all(mock_engine)
+
+
+@pytest.fixture
+def logged_in_user_id():
+    return 1
 
 def test_normalize_row():
     """Covers stock_predictor/models/portfolio_columns.py"""
@@ -48,15 +67,20 @@ def test_portfolio_state_manual_add():
     assert state.form_ticker == "" # Should reset
     assert events[0].name == "toast.success"
 
-def test_portfolio_state_sync_to_database():
+@pytest.mark.asyncio
+async def test_portfolio_state_sync_to_database(logged_in_user_id):
     """Covers DB synchronization in portfolio_state.py"""
     state = PortfolioState()
     state.portfolio_table = [
         {"ticker": "TSLA", "shares": 2.0, "avg_buy_price": 250.0, "exchange": None, "currency": "USD"}
     ]
-    
-    # Run the sync generator
-    list(state.sync_to_database())
+
+    async def _require_user_id(self):
+        return logged_in_user_id
+
+    with patch.object(PortfolioState, "_require_user_id", _require_user_id):
+        async for _ in state.sync_to_database():
+            pass
     
     # Verify it hit the DB
     with Session(mock_engine) as session:
