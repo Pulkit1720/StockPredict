@@ -17,6 +17,7 @@ table; recommendations always read from the database.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, List
 
 import reflex as rx
@@ -30,6 +31,7 @@ from app.models.recommendation import RecommendationItem
 from app.services.market_data_orchestrator import ensure_signals_async
 from app.services.portfolio_ingest import parse_portfolio_csv
 from app.services.recommendation import build_recommendation_run
+from app.services.ticker_search import search_tickers
 from stock_predictor.models.portfolio_columns import CURRENCIES, normalize_row
 
 
@@ -70,9 +72,60 @@ class PortfolioState(rx.State):
     form_avg: str = ""
     form_exchange: str = ""
     form_currency: str = "USD"
+    ticker_suggestions: List[Dict[str, str]] = []
+    ticker_searching: bool = False
 
-    def set_form_ticker(self, value: str):
-        self.form_ticker = value
+    @var(cache=True)
+    def show_ticker_suggestions(self) -> bool:
+        q = self.form_ticker.strip()
+        return len(q) >= 2 and (self.ticker_searching or len(self.ticker_suggestions) > 0)
+
+    async def set_form_ticker(self, value: str):
+        self.form_ticker = (value or "").upper()
+        q = self.form_ticker.strip()
+        if len(q) < 2:
+            self.ticker_suggestions = []
+            self.ticker_searching = False
+            return
+
+        self.ticker_searching = True
+        yield
+
+        local: List[Dict[str, str]] = []
+        for row in self.portfolio_table:
+            sym = str(row.get("ticker", "")).upper()
+            if sym and q in sym:
+                local.append(
+                    {
+                        "symbol": sym,
+                        "name": "In your portfolio",
+                        "exchange": str(row.get("exchange") or ""),
+                    }
+                )
+
+        try:
+            remote = await asyncio.to_thread(search_tickers, q, max_results=8)
+        except Exception:  # noqa: BLE001
+            remote = []
+
+        merged: List[Dict[str, str]] = []
+        seen: set[str] = set()
+        for item in [*local, *remote]:
+            sym = item.get("symbol", "")
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            merged.append(item)
+            if len(merged) >= 8:
+                break
+
+        self.ticker_suggestions = merged
+        self.ticker_searching = False
+
+    def select_ticker_suggestion(self, symbol: str):
+        self.form_ticker = (symbol or "").strip().upper()
+        self.ticker_suggestions = []
+        self.ticker_searching = False
 
     def set_form_shares(self, value: str):
         self.form_shares = value
@@ -90,6 +143,14 @@ class PortfolioState(rx.State):
     def portfolio_is_empty(self) -> bool:
         """True when there are no in-memory rows (used for empty-state hint)."""
         return len(self.portfolio_table) == 0
+
+    @var(cache=True)
+    def holdings_count(self) -> int:
+        return len(self.portfolio_table)
+
+    @var(cache=True)
+    def recommendations_count(self) -> int:
+        return len(self.recommendation_items)
 
     def load_from_db(self):
         """Replace ``portfolio_table`` with holdings from the active portfolio."""
@@ -136,6 +197,8 @@ class PortfolioState(rx.State):
             self.form_avg = ""
             self.form_exchange = ""
             self.form_currency = "USD"
+            self.ticker_suggestions = []
+            self.ticker_searching = False
             yield rx.toast.success("Row added to portfolio")
         except Exception as exc:  # noqa: BLE001
             yield rx.toast.error(str(exc))

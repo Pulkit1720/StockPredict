@@ -10,4 +10,4 @@ import reflex as rx
 from stock_predictor.pages.index import dashboard
 
 app = rx.App()
-app.add_page(dashboard, route="/", title="Stock Portfolio")
+app.add_page(dashboard, route="/", title="Portfolio · Insights")

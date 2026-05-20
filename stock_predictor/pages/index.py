@@ -2,80 +2,101 @@
 
 import reflex as rx
 
-from stock_predictor.components.layout import page_header
+from stock_predictor.components.layout import page_shell
 from stock_predictor.components.portfolio_grid import portfolio_grid
 from stock_predictor.components.portfolio_manual_form import manual_entry_form
 from stock_predictor.components.portfolio_upload import csv_upload_panel
+from stock_predictor.components.recommendations import recommendations_panel
+from stock_predictor.components.theme import (
+    WS_BORDER,
+    divider,
+    ghost_button,
+    primary_button,
+    secondary_button,
+    stat_tile,
+)
 from stock_predictor.states.portfolio_state import PortfolioState
 
 
+def _action_bar() -> rx.Component:
+    return rx.hstack(
+        ghost_button("Load saved", PortfolioState.load_from_db),
+        secondary_button("Clear draft", PortfolioState.clear_portfolio),
+        secondary_button("Save portfolio", PortfolioState.sync_to_database),
+        primary_button("Run analysis", PortfolioState.run_recommendations),
+        spacing="3",
+        flex_wrap="wrap",
+        width="100%",
+        justify="end",
+    )
+
+
 def dashboard() -> rx.Component:
-    """Full vertical layout registered at ``/`` in ``stock_predictor.py``."""
-    return rx.vstack(
-            page_header(
-                "Stock portfolio recommender",
-                "Build a tabular portfolio (CSV + manual), sync to SQLite, then run yfinance recommendations.",
-            ),
-            rx.tabs.root(
-                rx.tabs.list(
-                    rx.tabs.trigger("Upload CSV", value="csv"),
-                    rx.tabs.trigger("Manual entry", value="manual"),
-                ),
-                rx.tabs.content(csv_upload_panel(), value="csv"),
-                rx.tabs.content(manual_entry_form(), value="manual"),
-                default_value="csv",
-                width="100%",
-            ),
-            rx.divider(),
-            portfolio_grid(),
+    """Wealthsimple-inspired portfolio dashboard."""
+    return page_shell(
+        rx.vstack(
             rx.hstack(
-                rx.button("Load from database", on_click=PortfolioState.load_from_db, variant="soft"),
-                rx.button("Clear in-memory table", on_click=PortfolioState.clear_portfolio, color_scheme="orange"),
-                rx.button("Sync to database", on_click=PortfolioState.sync_to_database, color_scheme="green"),
-                rx.button("Run yfinance + recommendations", on_click=PortfolioState.run_recommendations, color_scheme="blue"),
-                spacing="3",
+                stat_tile("Positions", PortfolioState.holdings_count, "In current draft"),
+                stat_tile("Signals", PortfolioState.recommendations_count, "From last run"),
+                spacing="4",
+                width="100%",
                 flex_wrap="wrap",
             ),
-            rx.divider(),
-            rx.heading("Latest recommendations", size="5"),
-            rx.cond(
-                PortfolioState.recommendation_summary != "",
-                rx.card(
-                    rx.vstack(
-                        rx.heading("AI Chief Risk Officer Synthesis", size="4"),
-                        rx.markdown(PortfolioState.recommendation_summary),
-                        spacing="3",
-                        width="100%",
-                    ),
-                    width="100%",
-                ),
-                rx.text("Run “Sync to database” then “Run yfinance + recommendations” to populate.", color="gray"),
-            ),
-            rx.table.root(
-                rx.table.header(
-                    rx.table.row(
-                        rx.table.column_header_cell("Ticker"),
-                        rx.table.column_header_cell("Action"),
-                        rx.table.column_header_cell("Rationale"),
-                        rx.table.column_header_cell("AI risk summary"),
-                    ),
-                ),
-                rx.table.body(
-                    rx.foreach(
-                        PortfolioState.recommendation_items,
-                        lambda item: rx.table.row(
-                            rx.table.cell(item["ticker"]),
-                            rx.table.cell(item["action"]),
-                            rx.table.cell(item["rationale"]),
-                            rx.table.cell(item["ai_risk_summary"]),
+            _action_bar(),
+            divider(),
+            rx.tabs.root(
+                rx.tabs.list(
+                    rx.tabs.trigger(
+                        rx.hstack(
+                            rx.icon("upload", size=16),
+                            rx.text("Import"),
+                            spacing="2",
+                            align="center",
                         ),
+                        value="csv",
                     ),
+                    rx.tabs.trigger(
+                        rx.hstack(
+                            rx.icon("plus", size=16),
+                            rx.text("Add position"),
+                            spacing="2",
+                            align="center",
+                        ),
+                        value="manual",
+                    ),
+                    rx.tabs.trigger(
+                        rx.hstack(
+                            rx.icon("briefcase", size=16),
+                            rx.text("Positions"),
+                            spacing="2",
+                            align="center",
+                        ),
+                        value="holdings",
+                    ),
+                    rx.tabs.trigger(
+                        rx.hstack(
+                            rx.icon("line-chart", size=16),
+                            rx.text("Insights"),
+                            spacing="2",
+                            align="center",
+                        ),
+                        value="insights",
+                    ),
+                    style={
+                        "background": "#FFFFFF",
+                        "border": f"1px solid {WS_BORDER}",
+                        "border_radius": "999px",
+                        "padding": "0.25rem",
+                    },
                 ),
+                rx.tabs.content(csv_upload_panel(), value="csv", margin_top="1rem"),
+                rx.tabs.content(manual_entry_form(), value="manual", margin_top="1rem"),
+                rx.tabs.content(portfolio_grid(), value="holdings", margin_top="1rem"),
+                rx.tabs.content(recommendations_panel(), value="insights", margin_top="1rem"),
+                default_value="holdings",
                 width="100%",
-                variant="surface",
             ),
             spacing="5",
             width="100%",
-            max_width="1200px",
-            padding="6",
-        )
+        ),
+    )

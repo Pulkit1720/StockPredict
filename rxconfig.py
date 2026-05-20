@@ -26,7 +26,14 @@ config = rx.Config(
     app_name="stock_predictor",
     api_url=_api_url,
     plugins=[
-        RadixThemesPlugin(theme=rx.theme(appearance="light", accent_color="blue")),
+        RadixThemesPlugin(
+            theme=rx.theme(
+                appearance="light",
+                accent_color="grass",
+                radius="large",
+                scaling="100%",
+            )
+        ),
         SitemapPlugin(),
     ],
 )
