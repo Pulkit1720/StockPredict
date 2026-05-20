@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
-from typing import Optional
+from typing import List, Optional, Tuple
 
 import pandas as pd
 import yfinance as yf
 
 from app.schemas.signals import NormalizedSignals
+from app.services.llm_service import analyze_ticker_risk
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +76,49 @@ def _unavailable(display_ticker: str, reason: str) -> NormalizedSignals:
     )
 
 
-def fetch_yfinance_signals(display_ticker: str, yahoo_symbol: str) -> NormalizedSignals:
+def _extract_top_news_headlines(stock: yf.Ticker, limit: int = 3) -> List[str]:
+    """Return titles of the ``limit`` most recent news items from ``yf.Ticker.news``."""
+    try:
+        raw = stock.news
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("yfinance news unavailable for ticker object: %s", exc)
+        return []
+    if not isinstance(raw, list) or not raw:
+        return []
+
+    def _sort_key(item: object) -> float:
+        if not isinstance(item, dict):
+            return 0.0
+        ts = item.get("providerPublishTime")
+        if ts is None:
+            ts = item.get("pubDate")
+        try:
+            return float(ts)
+        except (TypeError, ValueError):
+            return 0.0
+
+    ordered = sorted(raw, key=_sort_key, reverse=True)
+    titles: List[str] = []
+    for item in ordered:
+        if len(titles) >= limit:
+            break
+        if not isinstance(item, dict):
+            continue
+        title = item.get("title")
+        if isinstance(title, str) and title.strip():
+            titles.append(title.strip())
+    return titles
+
+
+def _sync_fetch_yfinance_signals(display_ticker: str, yahoo_symbol: str) -> Tuple[NormalizedSignals, List[str]]:
     """
-    Load last price, previous close, volume, 52-week range for ``yahoo_symbol``;
-    persist association under ``display_ticker`` (CSV / portfolio symbol).
+    Blocking yfinance fetch: quotes, profile fields, and top news titles.
+    AI fields are filled later by :func:`fetch_yfinance_signals`.
     """
     try:
         stock = yf.Ticker(yahoo_symbol)
+        headlines = _extract_top_news_headlines(stock, limit=3)
+
         info: dict = {}
         try:
             info = stock.info or {}
@@ -117,32 +155,67 @@ def fetch_yfinance_signals(display_ticker: str, yahoo_symbol: str) -> Normalized
 
         fifty_high = _safe_float(info.get("fiftyTwoWeekHigh"))
         fifty_low = _safe_float(info.get("fiftyTwoWeekLow"))
+        sector = info.get("sector")
+        sector_s = sector.strip() if isinstance(sector, str) and sector.strip() else None
+        beta = _safe_float(info.get("beta"))
+        rec_key = info.get("recommendationKey")
+        analyst_consensus = rec_key.strip() if isinstance(rec_key, str) and rec_key.strip() else None
 
         if last_price is None:
-            return _unavailable(display_ticker, "no usable last price (delisted, halted, or empty history)")
+            return _unavailable(display_ticker, "no usable last price (delisted, halted, or empty history)"), headlines
 
         day_pct: Optional[float] = None
         if prev_close is not None and prev_close != 0:
             day_pct = round((last_price - prev_close) / prev_close * 100.0, 4)
 
-        return NormalizedSignals(
-            ticker=display_ticker,
-            source=SOURCE_ID,
-            last_price=last_price,
-            prev_close=prev_close,
-            day_change_pct=day_pct,
-            volume=volume,
-            fifty_two_week_high=fifty_high,
-            fifty_two_week_low=fifty_low,
-            data_unavailable=False,
-            error=None,
+        headline_sample = " | ".join(headlines) if headlines else None
+
+        return (
+            NormalizedSignals(
+                ticker=display_ticker,
+                source=SOURCE_ID,
+                last_price=last_price,
+                prev_close=prev_close,
+                day_change_pct=day_pct,
+                volume=volume,
+                fifty_two_week_high=fifty_high,
+                fifty_two_week_low=fifty_low,
+                sector=sector_s,
+                beta=beta,
+                analyst_consensus=analyst_consensus,
+                news_headline_sample=headline_sample,
+                data_unavailable=False,
+                error=None,
+            ),
+            headlines,
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("yfinance unexpected error for %s (%s)", display_ticker, yahoo_symbol)
-        return NormalizedSignals(
-            ticker=display_ticker,
-            source=SOURCE_ID,
-            data_unavailable=True,
-            error=f"Data Unavailable ({type(exc).__name__})",
+        return (
+            NormalizedSignals(
+                ticker=display_ticker,
+                source=SOURCE_ID,
+                data_unavailable=True,
+                error=f"Data Unavailable ({type(exc).__name__})",
+            ),
+            [],
         )
+
+
+async def fetch_yfinance_signals(display_ticker: str, yahoo_symbol: str) -> NormalizedSignals:
+    """
+    Load last price, previous close, volume, 52-week range, sector/beta, news sample,
+    and optional LLM risk/sentiment for ``yahoo_symbol`` (shown as ``display_ticker``).
+    """
+    base, headlines = await asyncio.to_thread(_sync_fetch_yfinance_signals, display_ticker, yahoo_symbol)
+    if base.data_unavailable:
+        return base
+
+    summary, score = await analyze_ticker_risk(display_ticker, headlines)
+    return base.model_copy(
+        update={
+            "ai_risk_summary": summary or "",
+            "ai_sentiment_score": score,
+        }
+    )
 

@@ -40,7 +40,15 @@ def dashboard() -> rx.Component:
             rx.heading("Latest recommendations", size="5"),
             rx.cond(
                 PortfolioState.recommendation_summary != "",
-                rx.markdown(PortfolioState.recommendation_summary),
+                rx.card(
+                    rx.vstack(
+                        rx.heading("AI Chief Risk Officer Synthesis", size="4"),
+                        rx.markdown(PortfolioState.recommendation_summary),
+                        spacing="3",
+                        width="100%",
+                    ),
+                    width="100%",
+                ),
                 rx.text("Run “Sync to database” then “Run yfinance + recommendations” to populate.", color="gray"),
             ),
             rx.table.root(
@@ -49,6 +57,7 @@ def dashboard() -> rx.Component:
                         rx.table.column_header_cell("Ticker"),
                         rx.table.column_header_cell("Action"),
                         rx.table.column_header_cell("Rationale"),
+                        rx.table.column_header_cell("AI risk summary"),
                     ),
                 ),
                 rx.table.body(
@@ -58,6 +67,7 @@ def dashboard() -> rx.Component:
                             rx.table.cell(item["ticker"]),
                             rx.table.cell(item["action"]),
                             rx.table.cell(item["rationale"]),
+                            rx.table.cell(item["ai_risk_summary"]),
                         ),
                     ),
                 ),

@@ -6,6 +6,8 @@ and upserts one row per symbol per NY calendar ``as_of`` date.
 """
 
 from __future__ import annotations
+
+import asyncio
 from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -64,7 +66,7 @@ async def ensure_signals_async(
     async def fetch_one(tu: str, ex: Optional[str]) -> Tuple[str, str, NormalizedSignals]:
         ysym = format_yahoo_ticker(tu, ex)
         async with sem:
-            sig = await asyncio.to_thread(fetch_yfinance_signals, tu, ysym)
+            sig = await fetch_yfinance_signals(tu, ysym)
         return tu, SOURCE_ID, sig
 
     new_results = await asyncio.gather(*[fetch_one(tu, ex) for tu, ex in pending]) if pending else []

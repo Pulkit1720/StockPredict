@@ -5,6 +5,8 @@ scores each line with simple momentum / P/L heuristics, writes a
 ``RecommendationRun`` plus ``RecommendationItem`` rows, and returns the run.
 """
 
+from __future__ import annotations
+
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlmodel import Session, select
@@ -12,6 +14,7 @@ from sqlmodel import Session, select
 from app.models.portfolio import Holding, SignalSnapshot
 from app.models.recommendation import RecommendationItem, RecommendationRun
 from app.schemas.signals import NormalizedSignals
+from app.services.llm_service import generate_portfolio_risk_report
 from app.services.market_data_orchestrator import today_ny
 
 
@@ -49,7 +52,7 @@ def _score_from_signals(sig: NormalizedSignals, avg_buy: float) -> Tuple[str, st
     return action, rationale
 
 
-def build_recommendation_run(session: Session, portfolio_id: int, *, source: str = "yfinance") -> RecommendationRun:
+async def build_recommendation_run(session: Session, portfolio_id: int, *, source: str = "yfinance") -> RecommendationRun:
     holdings = session.exec(select(Holding).where(Holding.portfolio_id == portfolio_id)).all()
     d = today_ny()
 
@@ -57,6 +60,8 @@ def build_recommendation_run(session: Session, portfolio_id: int, *, source: str
     session.add(run)
     session.commit()
     session.refresh(run)
+
+    portfolio_rows: List[Dict[str, Any]] = []
 
     for h in holdings:
         stmt = (
@@ -66,13 +71,48 @@ def build_recommendation_run(session: Session, portfolio_id: int, *, source: str
             .where(SignalSnapshot.source == source)
         )
         row = session.exec(stmt).first()
+        sig: Optional[NormalizedSignals] = None
         if not row:
             action, rationale = "Hold", "No snapshot for today yet; default Hold."
+            ai_summary = ""
         else:
             sig = NormalizedSignals.model_validate_json(row.data_json)
             action, rationale = _score_from_signals(sig, h.avg_buy_price)
+            ai_summary = (sig.ai_risk_summary or "").strip()
 
-        item = RecommendationItem(run_id=run.id, ticker=h.ticker, action=action, rationale=rationale)
+        unrealized_pl_pct: Optional[float] = None
+        sector: Optional[str] = None
+        beta: Optional[float] = None
+        sentiment = 0.0
+        if sig is not None:
+            sector = sig.sector
+            beta = sig.beta
+            if sig.ai_sentiment_score is not None:
+                sentiment = float(sig.ai_sentiment_score)
+            if not sig.data_unavailable and sig.last_price is not None and h.avg_buy_price > 0:
+                unrealized_pl_pct = round((sig.last_price - h.avg_buy_price) / h.avg_buy_price * 100.0, 2)
+
+        portfolio_rows.append(
+            {
+                "ticker": h.ticker,
+                "sector": sector,
+                "beta": beta,
+                "unrealized_pl_pct": unrealized_pl_pct,
+                "shares": float(h.shares),
+                "avg_buy_price": float(h.avg_buy_price),
+                "ai_risk_summary": ai_summary,
+                "ai_sentiment_score": sentiment,
+                "recommended_action": action,
+            }
+        )
+
+        item = RecommendationItem(
+            run_id=run.id,
+            ticker=h.ticker,
+            action=action,
+            rationale=rationale,
+            ai_risk_summary=ai_summary,
+        )
         session.add(item)
 
     counts: Dict[str, int] = {}
@@ -85,7 +125,23 @@ def build_recommendation_run(session: Session, portfolio_id: int, *, source: str
         + ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
         + ". This is a rules-based mechanical summary, not personalized investment advice."
     )
-    run.summary_text = narrative
+
+    cro_md = await generate_portfolio_risk_report(
+        {
+            "as_of": d.isoformat(),
+            "source": source,
+            "action_counts": counts,
+            "holdings": portfolio_rows,
+        }
+    )
+    if cro_md.strip():
+        run.summary_text = cro_md.strip()
+    else:
+        run.summary_text = (
+            f"*AI Chief Risk Officer synthesis unavailable (set GEMINI_API_KEY, check connectivity, or you may be hitting the free-tier ~15 RPM limit).*\n\n"
+            f"{narrative}"
+        )
+
     session.add(run)
     session.commit()
     session.refresh(run)
@@ -104,6 +160,12 @@ def latest_recommendation_bundle(session: Session, portfolio_id: int) -> Optiona
         "created_at": run.created_at.isoformat(),
         "summary_text": run.summary_text,
         "items": [
-            {"ticker": i.ticker, "action": i.action, "rationale": i.rationale} for i in items
+            {
+                "ticker": i.ticker,
+                "action": i.action,
+                "rationale": i.rationale,
+                "ai_risk_summary": i.ai_risk_summary or "",
+            }
+            for i in items
         ],
     }

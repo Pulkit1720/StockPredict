@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 
 from app.models.db import engine, init_db
 from app.models.portfolio import Holding, Portfolio
+from app.models.recommendation import RecommendationRun
 from app.services.market_data_orchestrator import ensure_signals_async
 from app.services.recommendation import build_recommendation_run
 
@@ -25,8 +26,12 @@ def main() -> None:
             print("No holdings; exiting.", file=sys.stderr)
             sys.exit(1)
         rows = [(h.ticker, h.exchange) for h in holdings]
-        asyncio.run(ensure_signals_async(session, rows))
-        run = build_recommendation_run(session, p.id)
+
+        async def _pipeline() -> RecommendationRun:
+            await ensure_signals_async(session, rows)
+            return await build_recommendation_run(session, p.id)
+
+        run = asyncio.run(_pipeline())
         print(run.summary_text)
 
 

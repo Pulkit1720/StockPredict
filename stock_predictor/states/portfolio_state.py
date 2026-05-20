@@ -224,13 +224,19 @@ class PortfolioState(rx.State):
                     return
                 ticker_rows = [(h.ticker, h.exchange) for h in holdings]
                 await ensure_signals_async(session, ticker_rows)
-                run = build_recommendation_run(session, p.id)
+                run = await build_recommendation_run(session, p.id)
                 items = session.exec(
                     select(RecommendationItem).where(RecommendationItem.run_id == run.id)
                 ).all()
                 self.recommendation_summary = run.summary_text
                 self.recommendation_items = [
-                    {"ticker": i.ticker, "action": i.action, "rationale": i.rationale} for i in items
+                    {
+                        "ticker": i.ticker,
+                        "action": i.action,
+                        "rationale": i.rationale,
+                        "ai_risk_summary": i.ai_risk_summary or "",
+                    }
+                    for i in items
                 ]
             yield rx.toast.success("Recommendations updated")
         except Exception as exc:  # noqa: BLE001

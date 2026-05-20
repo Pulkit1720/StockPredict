@@ -17,3 +17,4 @@ class RecommendationItem(SQLModel, table=True):
     ticker: str
     action: str
     rationale: str
+    ai_risk_summary: str = ""

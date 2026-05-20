@@ -30,7 +30,7 @@ async def run_pipeline(body: Optional[RunBody] = None, session: Session = Depend
         raise HTTPException(status_code=400, detail="Portfolio has no holdings.")
     rows = [(h.ticker, h.exchange) for h in holdings]
     await ensure_signals_async(session, rows)
-    run = build_recommendation_run(session, pid)
+    run = await build_recommendation_run(session, pid)
     return {"run_id": run.id, "summary": run.summary_text}
 
 

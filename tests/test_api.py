@@ -1,6 +1,6 @@
 """HTTP tests for FastAPI routes; DB fixtures live in ``conftest.py`` only."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 
 def test_health_check(client):
@@ -40,7 +40,7 @@ def test_get_latest_portfolio(client, session):
     assert data["holdings"][0]["shares"] == 2.0
 
 
-@patch("app.api.routes_recommendations.ensure_signals_async")
+@patch("app.api.routes_recommendations.ensure_signals_async", new_callable=AsyncMock)
 def test_recommendations_run(mock_ensure, client, session):
     """Covers routes_recommendations.py logic."""
     from app.models.portfolio import Holding, Portfolio

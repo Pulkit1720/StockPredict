@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -6,5 +8,8 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/app.db"
     api_base: str = "http://127.0.0.1:8000"
+    gemini_api_key: Optional[str] = None
+    gemini_model_name: str = "gemini-1.5-flash"
+
 
 settings = Settings()

@@ -1,7 +1,6 @@
 import pytest
-from datetime import date
-from sqlmodel import Session, SQLModel, create_engine
-from unittest.mock import patch
+from sqlmodel import Session, SQLModel, create_engine, select
+from unittest.mock import AsyncMock, patch
 
 from app.services.market_data_orchestrator import ensure_signals_async, today_ny
 from app.models.portfolio import SignalSnapshot
@@ -17,7 +16,7 @@ def session():
     SQLModel.metadata.drop_all(engine)
 
 @pytest.mark.asyncio
-@patch("app.services.market_data_orchestrator.fetch_yfinance_signals")
+@patch("app.services.market_data_orchestrator.fetch_yfinance_signals", new_callable=AsyncMock)
 async def test_ensure_signals_async_fetches_new(mock_fetch, session):
     """Test that the orchestrator fetches new signals when none are cached."""
     mock_fetch.return_value = NormalizedSignals(
@@ -31,7 +30,7 @@ async def test_ensure_signals_async_fetches_new(mock_fetch, session):
     assert results[("AAPL", "yfinance")].last_price == 150.0
     
     # Ensure it was saved to the DB
-    cached = session.query(SignalSnapshot).all()
+    cached = session.exec(select(SignalSnapshot)).all()
     assert len(cached) == 1
     assert cached[0].ticker == "AAPL"
 
